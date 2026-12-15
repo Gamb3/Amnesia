@@ -1,6 +1,6 @@
 # PLAN — `amnesia` v0.1
 
-Source brief: [amnesia-handoff.md](amnesia-handoff.md). This plan covers v0.1 in detail and v0.2+ only where it shapes v0.1 interfaces.
+Written from the project brief (kept outside the repo). This plan covers v0.1 in detail and v0.2+ only where it shapes v0.1 interfaces.
 
 Hard rule for every milestone: **no paid API calls, no network in tests or CI.** HTTP adapters are tested with `httpx.MockTransport` only.
 
@@ -224,7 +224,7 @@ Changes from the plan above, found while building:
 - **Synthetic data uses 100 companies.** With 40, the distraction effect depended on which companies happened to do well in each period, so Δ_pre ≠ Δ_post even with no look-ahead. The README lists this under limitations (CIs resample dates, not companies).
 - **The distracted fake's opinion is mostly arbitrary** (it hurts on balance, as in Glasserman & Lin), with stronger weight so it is visible.
 - **Aliases accept Python list reprs**, because `DataFrame.to_csv` writes lists that way.
-- **ruff excludes `*.md`**, because it reformatted a code block in the handoff file.
+- **ruff excludes `*.md`**, because it reformatted a code block in a markdown file.
 - The demo uses n = 4000 and 1000 bootstrap resamples (library default 2000).
 
 ## 8. Facts checked while planning
