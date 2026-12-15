@@ -16,7 +16,13 @@ from amnesia.predictors.parsers import Parser, get_parser, parser_id
 
 
 class Ollama(WarningsMixin):
-    """Score text with a model served by Ollama (default http://localhost:11434)."""
+    """Score text with a model served by Ollama (default http://localhost:11434).
+
+    `num_ctx` defaults to a small 2048-token context. Scoring prompts are short, and a
+    large context reserves KV-cache memory that can push model layers off the GPU:
+    for one 35B MoE model, num_ctx=131072 ran 64 % on CPU at ~4 s/call, while
+    num_ctx=1024 ran fully on GPU at ~0.26 s/call.
+    """
 
     is_free = True
 
@@ -31,6 +37,7 @@ class Ollama(WarningsMixin):
         temperature: float = 0.0,
         seed: int | None = 0,
         think: bool | None = False,
+        num_ctx: int | None = 2048,
         timeout: float = 120.0,
         max_retries: int = 2,
         client: httpx.Client | None = None,
@@ -46,6 +53,7 @@ class Ollama(WarningsMixin):
         self.temperature = temperature
         self.seed = seed
         self.think = think
+        self.num_ctx = num_ctx
         self.max_retries = max_retries
         self._client = client or httpx.Client(timeout=timeout)
         self._sleep = sleep
@@ -62,6 +70,7 @@ class Ollama(WarningsMixin):
                 "temperature": self.temperature,
                 "seed": self.seed,
                 "think": self.think,
+                "num_ctx": self.num_ctx,
             }
         )
 
@@ -75,6 +84,8 @@ class Ollama(WarningsMixin):
         options: dict[str, Any] = {"temperature": self.temperature, "num_predict": self.max_tokens}
         if self.seed is not None:
             options["seed"] = self.seed
+        if self.num_ctx is not None:
+            options["num_ctx"] = self.num_ctx
         payload: dict[str, Any] = {
             "model": self.model,
             "prompt": render_prompt(self.prompt, text, d),
@@ -92,6 +103,13 @@ class Ollama(WarningsMixin):
                 "reasoning",
                 f"{self.model} produced reasoning output; it is slower and may be truncated by "
                 f"max_tokens={self.max_tokens}. Pass think=False or pick a non-reasoning model.",
+            )
+        n_in = data.get("prompt_eval_count")
+        if self.num_ctx and isinstance(n_in, int) and n_in >= self.num_ctx - self.max_tokens:
+            self._warn_once(
+                "context",
+                f"a prompt used {n_in} tokens with num_ctx={self.num_ctx}; Ollama truncates "
+                "silently, so raise num_ctx for long texts.",
             )
         value = self.parser(content)
         if math.isnan(value):

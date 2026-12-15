@@ -83,6 +83,20 @@ def test_levels_are_cumulative_and_counted() -> None:
     assert Masker().mask(it, "entities").counts == {"entities": 1}
 
 
+@pytest.mark.parametrize(
+    ("text", "entity", "ticker", "expected"),
+    [
+        ("AT&T raises dividend", "AT&T", "T", "Company X raises dividend"),
+        ("Citi leads Series C round", "Citigroup", "C", "Citi leads Series C round"),
+        ("$C jumps", "Citigroup", "C", "Company X jumps"),
+        ("Bank (NYSE: C) jumps", "Citigroup", "C", "Bank jumps"),
+    ],
+)
+def test_short_tickers(text: str, entity: str, ticker: str, expected: str) -> None:
+    it = item(text, entity=entity, ticker=ticker, aliases=())
+    assert Masker().mask(it, "entities").text == expected
+
+
 def test_custom_placeholders_and_global_terms() -> None:
     m = Masker(entity_placeholder="the firm", global_terms=("Samsung",))
     assert m.mask(item("Apple beats Samsung"), "entities").text == "the firm beats the firm"

@@ -28,6 +28,7 @@ class PredictorConfig(BaseModel):
     parser: str = "number"
     max_tokens: int = 16
     temperature: float = 0.0
+    num_ctx: int | None = 2048  # ollama only: a small context keeps the model on the GPU
     # python
     callable: str | None = Field(default=None, description="'package.module:function'")
     cache_id: str | None = None
@@ -124,6 +125,7 @@ class AuditConfig(BaseModel):
                 host=pc.host,
                 max_tokens=pc.max_tokens,
                 temperature=pc.temperature,
+                num_ctx=pc.num_ctx,
             )
         from amnesia.predictors import OpenAICompatible
 

@@ -191,7 +191,7 @@ def test_ollama_request_and_parse() -> None:
     body = json.loads(rec.requests[0].content)
     assert rec.requests[0].url == "http://localhost:11434/api/generate"
     assert body["stream"] is False
-    assert body["options"] == {"temperature": 0.0, "num_predict": 16, "seed": 0}
+    assert body["options"] == {"temperature": 0.0, "num_predict": 16, "seed": 0, "num_ctx": 2048}
     assert body["think"] is False
     assert model.is_free
 

@@ -80,6 +80,7 @@ class Masker:
     number_placeholder: str = "[NUM]"
     global_terms: tuple[str, ...] = ()
     strip_legal_suffix: bool = True
+    min_bare_ticker_len: int = 3  # "C" or "T" alone are too ambiguous to mask as tickers
 
     def mask(self, item: Item, level: Level) -> MaskResult:
         if level not in LEVELS:
@@ -111,14 +112,19 @@ class Masker:
         n_total = 0
         if item.ticker:
             tick = re.escape(item.ticker.strip())
-            # "(NASDAQ: ABCD)" is dropped entirely; "$ABCD" and bare "ABCD" become the placeholder
+            # "(NASDAQ: ABCD)" is dropped entirely and "$ABCD" becomes the placeholder
             text, n = re.subn(rf"\s*\(\s*{_EXCHANGES}\s*:\s*{tick}\s*\)", "", text)
             n_total += n
-            text, n = re.subn(rf"(?<![\w$])\$?{tick}(?![\w])", self.entity_placeholder, text)
+            text, n = re.subn(rf"(?<![\w$])\${tick}(?![\w])", self.entity_placeholder, text)
             n_total += n
+        # names before bare tickers: masking the "T" of AT&T first would break the name
         pat = _terms_pattern(tuple(self.entity_terms(item)))
         if pat is not None:
             text, n = pat.subn(self.entity_placeholder, text)
+            n_total += n
+        if item.ticker and len(item.ticker.strip()) >= self.min_bare_ticker_len:
+            tick = re.escape(item.ticker.strip())
+            text, n = re.subn(rf"(?<![\w$&])\b{tick}(?![\w&])", self.entity_placeholder, text)
             n_total += n
         return text, n_total
 
