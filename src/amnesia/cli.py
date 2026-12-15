@@ -146,6 +146,66 @@ def run(
         console.print(f"[dim]wrote {cfg.resolve(cfg.output.json_path)}[/]")
 
 
+data_app = typer.Typer(help="Build real audit datasets.", no_args_is_help=True)
+app.add_typer(data_app, name="data")
+
+
+@data_app.command("gdelt")
+def data_gdelt(
+    universe: Annotated[
+        Path, typer.Argument(help="CSV: name, ticker[, aliases][, query].", exists=True)
+    ],
+    out: Annotated[Path, typer.Option(help="Output CSV.")] = Path("headlines.csv"),
+    start: Annotated[str, typer.Option(help="First day (YYYY-MM-DD).")] = "2025-01-01",
+    end: Annotated[str | None, typer.Option(help="Last day, exclusive. Default: today.")] = None,
+    per_month: Annotated[int, typer.Option(help="Headlines kept per company per month.")] = 8,
+    raw_returns: Annotated[
+        bool, typer.Option("--raw-returns", help="Outcome = raw return, not minus SPY.")
+    ] = False,
+    cache_dir: Annotated[Path, typer.Option(help="Where API responses are cached.")] = Path(
+        ".amnesia"
+    ),
+) -> None:
+    """Company headlines from GDELT with next-day returns from yfinance.
+
+    Every (company, month) is queried the same way and cached, so an interrupted build
+    resumes where it stopped. GDELT asks for at most one request every 5 seconds.
+    """
+    from datetime import date
+
+    from amnesia.datasets import GDELT_CITATION, GdeltClient, build_gdelt_dataset, load_universe
+
+    console = _console()
+    companies = load_universe(universe)
+    d0 = date.fromisoformat(start)
+    d1 = date.fromisoformat(end) if end else date.today()
+    client = GdeltClient(cache_dir=cache_dir / "gdelt")
+    t0 = time.perf_counter()
+
+    def progress(done: int, total: int, label: str) -> None:
+        if done == 1 or done % 25 == 0 or done == total:
+            console.print(
+                f"[dim]{done:,}/{total:,} windows · {label} · {client.requests_made:,} requests · "
+                f"{client.rate_limited:,} rate-limited · {time.perf_counter() - t0:,.0f}s[/]"
+            )
+
+    df = build_gdelt_dataset(
+        companies,
+        d0,
+        d1,
+        per_window=per_month,
+        client=client,
+        excess=not raw_returns,
+        price_cache=cache_dir / "prices",
+        on_progress=progress,
+    )
+    df.to_csv(out, index=False)
+    console.print(
+        f"wrote {len(df):,} headlines for {df['ticker'].nunique()} companies to {out} "
+        f"({df.attrs.get('dropped_no_price', 0):,} dropped for missing prices). {GDELT_CITATION}"
+    )
+
+
 @app.command()
 def version() -> None:
     """Print the installed version."""

@@ -227,6 +227,15 @@ Changes from the plan above, found while building:
 - **ruff excludes `*.md`**, because it reformatted a code block in a markdown file.
 - The demo uses n = 4000 and 1000 bootstrap resamples (library default 2000).
 
+### v0.2 in progress: real-data example (2026-12-15)
+
+- **Dataset: GDELT DOC 2.0** headlines, January 2025 to now, 80 US large caps. Chosen because Qwen4-35B-A3B (released 2026-12-04, cutoff undisclosed) needs data from both sides of a recent cutoff. FNSPID ends in 2023, and the other Hugging Face candidates are gated, too small, or changed collection mid-way. Terms: unrestricted use with a citation.
+- **Collection is identical in every (company, month) window:** same query, `sort=hybridrel` (`datedesc` returned only the window's last 3 days), cap of 250, then up to 8 headlines naming the company, chosen by stable hash. Every response is cached on disk.
+- **Outcome:** the return from the first close *after* the headline was seen to the next close, minus SPY. Prices come from yfinance (`[data]` extra) at runtime and are never committed.
+- **GDELT throttling:** GDELT returned 429s well beyond its documented one-request-per-5-seconds limit, so the client backs off from 1 minute up to 15.
+- **Ollama:** `num_ctx` (default 2048). At Ollama's default 131k context, Qwen4 ran 64 % on CPU at ~4 s/call; at 1024 it ran fully on GPU at ~0.26 s/call.
+- **Masking fix found with real tickers:** names are now masked before bare tickers ("AT&T" no longer becomes "AT&Company X"), and bare tickers shorter than 3 characters aren't masked ("Series C").
+
 ## 8. Facts checked while planning
 
 - `amnesia` on PyPI is an unrelated WSGI reloader (v0.2.0). **`amnesia-audit` is free.**

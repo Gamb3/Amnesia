@@ -76,6 +76,17 @@ amnesia run audit.yaml --budget 5    # asks before spending; --yes to skip the p
 
 See [examples/audit.yaml](examples/audit.yaml) for a config that audits a local Ollama model.
 
+### Real data
+
+```
+uv sync --extra data
+amnesia data gdelt examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
+```
+
+This builds a dataset of company headlines from [GDELT](https://www.gdeltproject.org/), with next-day excess returns from yfinance. Collection is identical in every month, every API response is cached, and prices are never committed. See [examples/gdelt](examples/gdelt/README.md).
+
+> **Ollama tip:** keep `num_ctx` small (the adapter defaults to 2048). Scoring prompts are short, and a large context can push model layers off the GPU. In one test, a 35B model went from about 4 s per call to 0.26 s.
+
 ## What the probes measure
 
 | Probe | Question | Status |
@@ -142,7 +153,7 @@ If you have a point-in-time model trained only on text before your sample starts
 
 ## Roadmap
 
-- **v0.2.** `Recall`; `Propensity` (LAP, with a local log-prob scorer); HTML report; per-date IC and long-short Sharpe; optional `entity-neutering` and spaCy NER masking; a real-data example (public headlines; prices fetched at runtime, never committed).
+- **v0.2.** A real-data example (GDELT headlines + yfinance; builder done, first audit under way); `Recall`; `Propensity` (LAP, with a local log-prob scorer); HTML report; per-date IC and long-short Sharpe; optional `entity-neutering` and spaCy NER masking.
 - **v0.3.** `Transplant` (peer-map input), a GitHub Action, and an "audited by amnesia" badge.
 - **v1.0.** A public leaderboard of popular models on a standard task.
 

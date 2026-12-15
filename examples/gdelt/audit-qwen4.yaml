@@ -1,0 +1,35 @@
+# Audit Qwen4-35B-A3B (local, via Ollama) on GDELT company headlines.
+#
+#   amnesia data gdelt examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
+#   amnesia estimate examples/gdelt/audit-qwen4.yaml
+#   amnesia run examples/gdelt/audit-qwen4.yaml --yes
+#
+# Paths are relative to this file. The dataset and reports live under .amnesia/ (gitignored):
+# outcomes are derived from Yahoo Finance prices and must not be committed.
+
+title: Qwen4-35B-A3B · GDELT headlines → next-day excess return
+data: ../../.amnesia/data/headlines.csv
+# Qwen4 was released on 2026-12-04 and its training cutoff is not disclosed. A wide range
+# keeps the before/after comparison honest; the cutoff sweep in the report shows where the
+# signal actually changes.
+model_cutoff: ["2026-01-01", "2026-10-31"]
+metric: ic
+
+predictor:
+  kind: ollama
+  model: qwen4-35b-a3b:iq3_xxs
+  prompt_file: ../prompt.txt
+  parser: number
+  max_tokens: 8
+  num_ctx: 1024        # keeps the whole model on the GPU: ~0.26 s/call instead of ~4 s
+
+probes: [cutoff_decay, mask]
+
+run:
+  concurrency: 2       # Ollama serves one request at a time by default
+  seed: 0
+  cache: ../../.amnesia/cache.sqlite
+
+output:
+  markdown: ../../.amnesia/reports/qwen4-gdelt.md
+  json: ../../.amnesia/reports/qwen4-gdelt.json
