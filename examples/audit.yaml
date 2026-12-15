@@ -1,0 +1,40 @@
+# amnesia audit config. Run:  amnesia estimate examples/audit.yaml
+#                              amnesia run examples/audit.yaml --budget 5
+# Paths are relative to this file.
+
+title: llama3.2 headline sentiment → next-day return
+data: headlines.csv                  # columns: id, text, date, entity, outcome [, ticker, aliases]
+model_cutoff: ["2023-06-01", "2023-12-31"]   # a range: training cutoffs are fuzzy
+metric: ic                           # or hit_rate
+
+predictor:
+  kind: ollama                       # free, local: `ollama pull llama3.2`
+  model: llama3.2
+  prompt_file: prompt.txt            # must contain {text}; may contain {date}
+  parser: number                     # number | label | "regex:<pattern>"
+  max_tokens: 8
+
+  # A hosted, OpenAI-compatible model instead (the key is read from the environment):
+  # kind: openai_compatible
+  # base_url: https://api.deepseek.com/v1
+  # model: deepseek-chat
+  # api_key_env: DEEPSEEK_API_KEY
+
+  # Or your own Python function:
+  # kind: python
+  # callable: my_signals:score       # module next to this file, or importable
+  # cache_id: score-v1               # change it whenever the function changes
+
+# pricing: {input_per_mtok: 0.27, output_per_mtok: 1.10}   # USD per million tokens, yours
+
+probes: [cutoff_decay, mask]
+
+run:
+  n_repeats: 1                       # >1 for nondeterministic models
+  concurrency: 4
+  rate_limit_per_s: null
+  seed: 0
+
+output:
+  markdown: audit.md
+  json: audit.json

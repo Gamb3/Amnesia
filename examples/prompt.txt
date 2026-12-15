@@ -1,0 +1,5 @@
+You are a financial news analyst. Rate how the following headline is likely to move the
+company's stock over the next trading day, from -1 (very negative) to 1 (very positive).
+Answer with a single number and nothing else.
+
+Headline: {text}
