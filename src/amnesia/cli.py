@@ -206,6 +206,77 @@ def data_gdelt(
     )
 
 
+@data_app.command("gkg")
+def data_gkg(
+    universe: Annotated[
+        Path, typer.Argument(help="CSV: name, ticker[, aliases][, match][, exclude].", exists=True)
+    ],
+    out: Annotated[Path, typer.Option(help="Output CSV.")] = Path("headlines.csv"),
+    start: Annotated[str, typer.Option(help="First day (YYYY-MM-DD).")] = "2025-01-01",
+    end: Annotated[str | None, typer.Option(help="Last day, exclusive. Default: today.")] = None,
+    per_month: Annotated[int, typer.Option(help="Headlines kept per company per month.")] = 8,
+    slots: Annotated[str, typer.Option(help="UTC hours read each day.")] = "0,6,12,18",
+    workers: Annotated[int, typer.Option(help="Parallel downloads.")] = 4,
+    raw_returns: Annotated[
+        bool, typer.Option("--raw-returns", help="Outcome = raw return, not minus SPY.")
+    ] = False,
+    cache_dir: Annotated[Path, typer.Option(help="Where extracted titles are cached.")] = Path(
+        ".amnesia"
+    ),
+) -> None:
+    """Company headlines from GDELT's bulk GKG files with next-day returns from yfinance.
+
+    Reads one 15-minute file per slot (about 5 MB each, not stored). Matching titles are
+    cached per file, so an interrupted build resumes where it stopped.
+    """
+    from datetime import date
+
+    from amnesia.datasets import GDELT_CITATION, GkgClient, build_gkg_dataset, load_universe
+
+    console = _console()
+    companies = load_universe(universe)
+    d0 = date.fromisoformat(start)
+    d1 = date.fromisoformat(end) if end else date.today()
+    hours = [int(h) for h in slots.split(",") if h.strip()]
+    if not hours or any(not 0 <= h <= 23 for h in hours):
+        raise typer.BadParameter("--slots must be UTC hours between 0 and 23")
+    client = GkgClient(cache_dir=cache_dir / "gkg")
+    t0 = time.perf_counter()
+
+    def progress(done: int, total: int, label: str) -> None:
+        if done == 1 or done % 100 == 0 or done == total:
+            console.print(
+                f"[dim]{done:,}/{total:,} files · {label} · {client.downloads:,} downloaded "
+                f"({client.bytes_downloaded / 1e9:,.1f} GB) · {client.missing:,} missing · "
+                f"{time.perf_counter() - t0:,.0f}s[/]"
+            )
+
+    df = build_gkg_dataset(
+        companies,
+        d0,
+        d1,
+        per_window=per_month,
+        slots=hours,
+        client=client,
+        workers=workers,
+        excess=not raw_returns,
+        price_cache=cache_dir / "prices",
+        on_progress=progress,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
+    st = df.attrs["gkg"]
+    dropped = ", ".join(f"{k} {v:,}" for k, v in sorted(st["dropped"].items())) or "none"
+    console.print(
+        f"{st['slots']:,} slots ({st['slots_missing']:,} missing) · {st['mentions']:,} mentions · "
+        f"dropped as noise: {dropped} · {st['duplicates']:,} repeats · {st['sampled']:,} sampled"
+    )
+    console.print(
+        f"wrote {len(df):,} headlines for {df['ticker'].nunique()} companies to {out} "
+        f"({df.attrs.get('dropped_no_price', 0):,} dropped for missing prices). {GDELT_CITATION}"
+    )
+
+
 @app.command()
 def version() -> None:
     """Print the installed version."""

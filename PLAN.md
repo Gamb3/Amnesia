@@ -229,10 +229,11 @@ Changes from the plan above, found while building:
 
 ### v0.2 in progress: real-data example (2026-12-15)
 
-- **Dataset: GDELT DOC 2.0** headlines, January 2025 to now, 80 US large caps. Chosen because Qwen4-35B-A3B (released 2026-12-04, cutoff undisclosed) needs data from both sides of a recent cutoff. FNSPID ends in 2023, and the other Hugging Face candidates are gated, too small, or changed collection mid-way. Terms: unrestricted use with a citation.
-- **Collection is identical in every (company, month) window:** same query, `sort=hybridrel` (`datedesc` returned only the window's last 3 days), cap of 250, then up to 8 headlines naming the company, chosen by stable hash. Every response is cached on disk.
+- **Dataset: GDELT** headlines, January 2025 to now, 80 US large caps. Chosen because Qwen4-35B-A3B (released 2026-12-04, cutoff undisclosed) needs data from both sides of a recent cutoff. FNSPID ends in 2023, and the other Hugging Face candidates are gated, too small, or changed collection mid-way. Terms: unrestricted use with a citation.
+- **Source: bulk GKG 2.1 files, not the DOC 2.0 API.** The API returned 429s far beyond its documented one-request-per-5-seconds limit; a background build fetched 0 windows in 7 minutes. The bulk files have no rate limit. Each is about 5 MB zipped, with 1,000–1,500 English articles, and every row has a page title. The builder reads 4 files a day (00/06/12/18 UTC, the next file in the hour if one is missing), about 2,800 files in all. Only the matching titles are cached, per file and keyed by the universe. The DOC API builder (`amnesia data gdelt`, `sort=hybridrel`) is kept as an alternative.
+- **Collection is identical every day:** the same slots and the same title matching (name or `match` aliases, as written or in capitals; `exclude` phrases removed). The same noise filters apply every day: holdings notices, analyst attribution (dropped for the bank only), shopping, and viewing guides. Repeats are removed, then up to 8 headlines per company per month are kept, chosen by stable hash.
 - **Outcome:** the return from the first close *after* the headline was seen to the next close, minus SPY. Prices come from yfinance (`[data]` extra) at runtime and are never committed.
-- **GDELT throttling:** GDELT returned 429s well beyond its documented one-request-per-5-seconds limit, so the client backs off from 1 minute up to 15.
+- **Prices:** today's yfinance row is a live price until the session closes, so it is dropped, and downloads that reach today are not cached.
 - **Ollama:** `num_ctx` (default 2048). At Ollama's default 131k context, Qwen4 ran 64 % on CPU at ~4 s/call; at 1024 it ran fully on GPU at ~0.26 s/call.
 - **Masking fix found with real tickers:** names are now masked before bare tickers ("AT&T" no longer becomes "AT&Company X"), and bare tickers shorter than 3 characters aren't masked ("Series C").
 

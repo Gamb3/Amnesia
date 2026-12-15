@@ -80,10 +80,10 @@ See [examples/audit.yaml](examples/audit.yaml) for a config that audits a local 
 
 ```
 uv sync --extra data
-amnesia data gdelt examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
+amnesia data gkg examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
 ```
 
-This builds a dataset of company headlines from [GDELT](https://www.gdeltproject.org/), with next-day excess returns from yfinance. Collection is identical in every month, every API response is cached, and prices are never committed. See [examples/gdelt](examples/gdelt/README.md).
+This builds a dataset of company headlines from [GDELT](https://www.gdeltproject.org/)'s bulk files, with next-day excess returns from yfinance. Every day is read the same way, with fixed noise filters. The build resumes if it is interrupted, and prices are never committed. See [examples/gdelt](examples/gdelt/README.md).
 
 > **Ollama tip:** keep `num_ctx` small (the adapter defaults to 2048). Scoring prompts are short, and a large context can push model layers off the GPU. In one test, a 35B model went from about 4 s per call to 0.26 s.
 

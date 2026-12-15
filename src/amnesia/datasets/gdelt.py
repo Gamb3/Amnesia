@@ -23,7 +23,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -42,36 +42,56 @@ _RATE_LIMIT_MARKER = "Please limit requests"
 class Company:
     name: str
     ticker: str
-    aliases: tuple[str, ...] = ()
+    aliases: tuple[str, ...] = ()  # used for masking
     query: str | None = None  # GDELT query; default: the quoted name
+    match_aliases: tuple[str, ...] | None = None  # aliases that count as a mention; None = all
+    exclude: tuple[str, ...] = ()  # phrases that are not the company ("Harrison Ford")
 
     def gdelt_query(self, language: str = "english") -> str:
         q = self.query or f'"{self.name}"'
         return f"{q} sourcelang:{language}" if language else q
 
     def title_pattern(self) -> re.Pattern[str]:
-        """A headline counts as being about the company if it names it, or an alias, or
-        its ticker in an unambiguous form ($TICK, (NYSE: TICK))."""
-        names = sorted({self.name, *self.aliases}, key=len, reverse=True)
-        alt = "|".join(re.escape(n) for n in names)
+        """A headline names the company if it contains the name or a matching alias, as
+        written or in capitals ('Apple' and 'APPLE', not 'apple'), or the ticker in an
+        unambiguous form ($TICK, (NYSE: TICK))."""
+        matched = self.aliases if self.match_aliases is None else self.match_aliases
+        forms = {f for n in (self.name, *matched) for f in (n, n.upper())}
+        alt = "|".join(re.escape(n) for n in sorted(forms, key=len, reverse=True))
         tick = re.escape(self.ticker)
-        return re.compile(rf"(?i:(?<![\w])(?:{alt})(?![\w]))|\${tick}\b|:\s*{tick}\)")
+        return re.compile(rf"(?<![\w])(?:{alt})(?![\w])|\${tick}\b|:\s*{tick}\)")
+
+    def mentioned_in(self, title: str) -> bool:
+        if self.exclude:
+            title = re.sub(
+                "|".join(re.escape(x) for x in self.exclude), " ", title, flags=re.IGNORECASE
+            )
+        return bool(self.title_pattern().search(title))
+
+
+def _split(cell: str | None) -> tuple[str, ...]:
+    return tuple(a.strip() for a in (cell or "").split(";") if a.strip())
 
 
 def load_universe(path: str | Path) -> list[Company]:
-    """CSV with columns name, ticker[, aliases (';'-separated)][, query]."""
+    """CSV with columns name, ticker[, aliases][, match][, exclude][, query]; lists are
+    ';'-separated. `match` names the aliases that count as a mention (if the column exists,
+    an empty cell means the name only); without it every alias counts."""
     out: list[Company] = []
     with Path(path).open(encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
+        reader = csv.DictReader(f)
+        has_match = "match" in (reader.fieldnames or [])
+        for row in reader:
             if not row.get("name") or not row.get("ticker"):
                 continue
-            aliases = tuple(a.strip() for a in (row.get("aliases") or "").split(";") if a.strip())
             out.append(
                 Company(
                     name=row["name"].strip(),
                     ticker=row["ticker"].strip(),
-                    aliases=aliases,
+                    aliases=_split(row.get("aliases")),
                     query=(row.get("query") or "").strip() or None,
+                    match_aliases=_split(row.get("match")) if has_match else None,
+                    exclude=_split(row.get("exclude")),
                 )
             )
     return out
@@ -236,6 +256,32 @@ class Headline:
         return self.seen_utc.astimezone(NEW_YORK).date()
 
 
+def dedupe_titles(headlines: Iterable[Headline]) -> list[Headline]:
+    """Keep the first sighting of each headline per company (case and punctuation ignored)."""
+    seen: set[tuple[str, str]] = set()
+    out: list[Headline] = []
+    for h in sorted(headlines, key=lambda h: (h.seen_utc, h.url)):
+        key = (h.company.ticker, _norm_key(h.title))
+        if key not in seen:
+            seen.add(key)
+            out.append(h)
+    return out
+
+
+def sample_per_month(headlines: Iterable[Headline], per_window: int) -> list[Headline]:
+    """Up to `per_window` headlines per (company, calendar month in UTC), chosen by a stable
+    hash of ticker, URL and title, so the choice never depends on a source's ranking."""
+    groups: dict[tuple[str, int, int], list[Headline]] = {}
+    for h in headlines:
+        groups.setdefault((h.company.ticker, h.seen_utc.year, h.seen_utc.month), []).append(h)
+    out: list[Headline] = []
+    for (ticker, _, _), hs in groups.items():
+        hs.sort(key=lambda h: _stable_rank(ticker, h.url, h.title))
+        out.extend(hs[:per_window])
+    out.sort(key=lambda h: (h.seen_utc, h.company.ticker))
+    return out
+
+
 def collect_headlines(
     companies: Sequence[Company],
     start: date,
@@ -252,34 +298,23 @@ def collect_headlines(
     windows = list(month_windows(start, end))
     total = len(companies) * len(windows)
     done = 0
-    out: list[Headline] = []
+    cands: list[Headline] = []
     for co in companies:
-        pat = co.title_pattern()
-        seen_titles: set[str] = set()
         for lo, hi in windows:
             arts = gd.articles(co.gdelt_query(), lo, hi, maxrecords)
             done += 1
             if on_progress:
                 on_progress(done, total, f"{co.ticker} {lo:%Y-%m}")
-            cands: list[Headline] = []
-            for a in sorted(arts, key=lambda a: str(a.get("seendate"))):
+            for a in arts:
                 title = clean_title(str(a["title"]))
-                if len(title) < 15 or not pat.search(title):
-                    continue
-                key = _norm_key(title)
-                if key in seen_titles:
+                if len(title) < 15 or not co.mentioned_in(title):
                     continue
                 try:
                     ts = seen_at(str(a["seendate"]))
                 except ValueError:
                     continue
-                if not (lo <= ts < hi):
-                    continue
-                seen_titles.add(key)
-                cands.append(
-                    Headline(co, title, str(a.get("url", "")), str(a.get("domain", "")), ts)
-                )
-            cands.sort(key=lambda h: _stable_rank(co.ticker, h.url, h.title))
-            out.extend(cands[:per_window])
-    out.sort(key=lambda h: (h.seen_utc, h.company.ticker))
-    return out
+                if lo <= ts < hi:
+                    cands.append(
+                        Headline(co, title, str(a.get("url", "")), str(a.get("domain", "")), ts)
+                    )
+    return sample_per_month(dedupe_titles(cands), per_window)

@@ -53,7 +53,13 @@ def fetch_closes(
         closes.columns = wanted[:1]
     closes = closes.sort_index()
     closes.index = pd.DatetimeIndex(closes.index).tz_localize(None).normalize()
-    closes.to_csv(path)
+    # Today's row is a live price, not a close, until the session ends: drop it, and do not
+    # cache a download that reaches today (its last closes may still change).
+    now_ny = datetime.now(NEW_YORK)
+    last_final = now_ny.date() if now_ny.time() >= time(17, 0) else now_ny.date() - timedelta(1)
+    closes = closes[closes.index.date <= last_final]
+    if end < last_final:
+        closes.to_csv(path)
     return closes
 
 
