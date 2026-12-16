@@ -37,4 +37,6 @@ A name matches as written or in capitals ("Apple", "APPLE"), never in lower case
 **Known limits.**
 - Some headlines mention a company only in passing, or are product coverage that rarely moves the stock.
 - The GKG "seen" time is when GDELT processed the article, which can be hours after publication. Outcomes start from the next close after that time, so this can only make them later, never earlier.
+- GDELT published no GKG files from 14 June to 2 July 2025, so June 2025 has fewer headlines (371 against about 540 in other months in the reference build).
+- Some noise gets past the filters, for example "Amazon deforestation" or "Wells Fargo Arena". It is spread evenly over time, so it weakens the signal without biasing the before/after comparison.
 - Qwen4's training cutoff is undisclosed, so the post-cutoff sample is short and the audit may well come back INCONCLUSIVE. With a model this new, that is an honest outcome.

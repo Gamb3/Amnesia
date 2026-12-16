@@ -1,6 +1,6 @@
 # Audit Qwen4-35B-A3B (local, via Ollama) on GDELT company headlines.
 #
-#   amnesia data gdelt examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
+#   amnesia data gkg examples/gdelt/universe.csv --start 2025-01-01 --out .amnesia/data/headlines.csv
 #   amnesia estimate examples/gdelt/audit-qwen4.yaml
 #   amnesia run examples/gdelt/audit-qwen4.yaml --yes
 #
