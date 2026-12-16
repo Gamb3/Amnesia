@@ -2,6 +2,13 @@
   <img src="Logo.jpeg" alt="AMNESIA" width="480">
 </p>
 
+<p align="center">
+  <a href="https://github.com/Gamb3/Amnesia/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Gamb3/Amnesia/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
+</p>
+
 # amnesia
 
 **pytest for LLM backtests.** Point it at your prediction function and your dataset. It runs independent leakage probes and tells you how much of your backtest "edge" is the model remembering the future.
@@ -91,6 +98,39 @@ This builds a dataset of company headlines from [GDELT](https://www.gdeltproject
 
 > **Ollama tip:** keep `num_ctx` small (the adapter defaults to 2048). Scoring prompts are short, and a large context can push model layers off the GPU. In one test, a 35B model went from about 4 s per call to 0.26 s.
 
+## How it works
+
+Every probe runs in two phases. In `plan` it lists the texts it needs scored, without calling the model. In `analyze` it computes its result from the predictions. Between the phases, amnesia merges all the probes' requests, skips anything already cached, and checks the cost against your budget **before** the first call. So `estimate()` is exact, a text that two probes need is paid for once, and a run never stops halfway because it ran out of money.
+
+```mermaid
+flowchart TB
+    data[("Your data<br/>id · text · date · entity · outcome")] --> plan
+
+    subgraph plan ["1 · plan: each probe lists the texts it needs scored (no model calls)"]
+        direction LR
+        cd["CutoffDecay"] ~~~ mk["Mask"]
+    end
+
+    plan --> run
+
+    subgraph run ["between the phases: score only what isn't cached, within budget"]
+        direction LR
+        dedup["Merge &<br/>deduplicate"] --> cache{"Cached?"}
+        cache -- "no" --> budget["Estimate cost<br/>check budget"] --> exec["Executor<br/>threads · rate limit"]
+        exec --> model[["Your model"]] --> store[("SQLite cache")] --> preds["Predictions"]
+        cache -- "yes" --> preds
+    end
+
+    run --> analyze
+
+    subgraph analyze ["2 · analyze: each probe turns predictions into a finding"]
+        direction LR
+        f1["CutoffDecay finding"] ~~~ f2["Mask finding"]
+    end
+
+    analyze --> verdict{{"Verdict"}} --> out["Markdown · JSON · console"]
+```
+
 ## What the probes measure
 
 | Probe | Question | Status |
@@ -103,12 +143,33 @@ This builds a dataset of company headlines from [GDELT](https://www.gdeltproject
 
 **CutoffDecay** compares the metric (rank IC by default) on items published before the model's training cutoff with items published after it. Training cutoffs are fuzzy, so you give a *range*; items inside it are left out of the headline comparison, and a sweep over candidate cutoffs is reported alongside. If the post-cutoff sample is too small to detect a decay as large as the whole pre-cutoff edge, the probe says **INCONCLUSIVE** rather than "OK". Decay alone is not proof of leakage, because ordinary alpha decay looks the same. That is what the next probe is for.
 
-**Mask** re-scores every text three more times with stronger anonymisation each time: company names, tickers and aliases first (`entities`), then also dates, then also numbers. For each level it reports Δ = metric(original) − metric(masked), plus **coverage** (the share of items where the level actually replaced something). Masking removes two things at once:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/cutoff-decay-dark.svg">
+  <img alt="Line chart of rank IC by quarter on the synthetic demo. The leaky fake model scores about 0.55 before the cutoff range and about 0.1 after it; the honest model stays near 0.15 throughout." src="docs/img/cutoff-decay-light.svg" width="760">
+</picture>
+
+**Mask** re-scores every text three more times, each time hiding more (`Widget` is listed as one of Acme's aliases):
+
+| level | what the model sees |
+|---|---|
+| original | Acme Corp (NYSE: ACME) beats estimates on March 12, 2024 as Widget sales jump 20% |
+| `entities` | Company X beats estimates on March 12, 2024 as Company X sales jump 20% |
+| `+ dates` | Company X beats estimates on [DATE] as Company X sales jump 20% |
+| `+ numbers` | Company X beats estimates on [DATE] as Company X sales jump [NUM] |
+
+For each level it reports Δ = metric(original) − metric(masked), plus **coverage** (the share of items where the level actually replaced something). Masking removes two things at once:
 
 - the model's ability to **recall** the outcome, which can only help *before* the cutoff;
 - the model's **opinions** about a recognisable company (distraction), which act on *both* sides.
 
 So the difference-in-differences **look-ahead ≈ Δ_pre − Δ_post** isolates recall, and Δ_post estimates distraction. The same subtraction cancels the legitimate signal that masking destroys (the "20 %" in "revenue up 20 %"), provided it is destroyed equally on both sides of the cutoff.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/mask-did-dark.svg">
+  <img alt="Column chart of the Mask probe on the synthetic demo. Masking names changes nothing for the honest model. For the distracted model, Δ is −0.01 before and −0.02 after the cutoff, a look-ahead of +0.01. For the leaky model, Δ is +0.41 before and −0.02 after, a look-ahead of +0.43." src="docs/img/mask-did-light.svg" width="760">
+</picture>
+
+The charts come from the offline demo (`amnesia demo --model all`); `uv run python scripts/make_figures.py` redraws them.
 
 All estimates come with bootstrap 95 % confidence intervals. Items published on the same day share a market shock, so resampling is by date, not by item, whenever there are enough dates.
 
@@ -157,7 +218,7 @@ If you have a point-in-time model trained only on text before your sample starts
 
 ## Roadmap
 
-- **v0.2.** A real-data example (GDELT headlines + yfinance; builder done, first audit under way); `Recall`; `Propensity` (LAP, with a local log-prob scorer); HTML report; per-date IC and long-short Sharpe; optional `entity-neutering` and spaCy NER masking.
+- **v0.2.** A real-data example (GDELT headlines + yfinance; builder done, and a first audit of a local Qwen4 model came back INCONCLUSIVE for lack of post-cutoff data); `Recall`; `Propensity` (LAP, with a local log-prob scorer); HTML report; per-date IC and long-short Sharpe; optional `entity-neutering` and spaCy NER masking.
 - **v0.3.** `Transplant` (peer-map input), a GitHub Action, and an "audited by amnesia" badge.
 - **v1.0.** A public leaderboard of popular models on a standard task.
 

@@ -8,16 +8,33 @@ Hard rule for every milestone: **no paid API calls, no network in tests or CI.**
 
 ## 1. Architecture in one picture
 
-```
-            ┌──────────── Audit(predict, data, model_cutoff, metric, cache, pricing) ───────────┐
- data ──► Dataset ──►  probes plan requests ──► dedup ──► cache lookup ──► estimate / budget ──► executor ──► cache write
-                         (CutoffDecay, Mask)                                                       (thread pool,
-                                │                                                                   rate limit)
-                                ▼                                                                       │
-                       probes analyze(results) ◄─────────────────────── predictions ◄──────────────────┘
-                                │
-                                ▼
-                      Finding × N ──► AuditReport ──► markdown / JSON / rich console
+```mermaid
+flowchart TB
+    data[("data.py · Dataset")] --> plan
+
+    subgraph plan ["probes/*.plan() → PredictionRequest list"]
+        direction LR
+        cd["CutoffDecay"] ~~~ mk["Mask<br/>(masking.py)"]
+    end
+
+    plan --> run
+
+    subgraph run ["audit.py: execute"]
+        direction LR
+        dedup["merge &<br/>deduplicate"] --> cache{"cache.py<br/>cached?"}
+        cache -- "no" --> budget["cost.py<br/>estimate · BudgetGuard"] --> exec["executor<br/>thread pool · RateLimiter"]
+        exec --> model[["predictors/<br/>callable · OpenAICompatible<br/>Ollama · fakes"]] --> store[("cache.py<br/>SQLite write")] --> preds["Predictions"]
+        cache -- "yes" --> preds
+    end
+
+    run --> analyze
+
+    subgraph analyze ["probes/*.analyze() → Finding"]
+        direction LR
+        f1["CutoffDecay"] ~~~ f2["Mask"]
+    end
+
+    analyze --> report{{"report.py · AuditReport · verdict"}} --> out["markdown · JSON · rich console"]
 ```
 
 **The central design decision: probes run in two phases.**
