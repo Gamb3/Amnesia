@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Logo.jpeg" alt="AMNESIA" width="480">
+</p>
+
 # amnesia
 
 **pytest for LLM backtests.** Point it at your prediction function and your dataset. It runs independent leakage probes and tells you how much of your backtest "edge" is the model remembering the future.
