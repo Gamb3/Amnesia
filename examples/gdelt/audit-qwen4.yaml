@@ -27,6 +27,7 @@ probes: [cutoff_decay, mask]
 
 run:
   concurrency: 2       # Ollama serves one request at a time by default
+  rate_limit_per_s: 3  # leaves the GPU some headroom (uncapped it runs ~3.7 calls/s)
   seed: 0
   cache: ../../.amnesia/cache.sqlite
 
