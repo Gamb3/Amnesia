@@ -178,7 +178,10 @@ def test_sqlite_cache_roundtrip(tmp_path: Path) -> None:
     c.close()
 
 
-def test_fakes_use_memory_cache_by_default(demo_df: pd.DataFrame) -> None:
+def test_fakes_use_memory_cache_by_default(
+    demo_df: pd.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # a real cache may exist in the project folder
     make(demo_df.head(50), FakeHonestModel()).run([probes.CutoffDecay(min_n=5)])
     assert not Path(".amnesia/cache.sqlite").exists()
 

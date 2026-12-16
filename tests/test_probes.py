@@ -54,6 +54,23 @@ def test_cutoff_decay_flags_decay() -> None:
     assert len(f.tables[0].rows) == 9
 
 
+def test_cutoff_sweep_stays_inside_the_data() -> None:
+    ds = dataset()  # dates run to late October 2025
+    p = preds_for(ds, 0.5, 0.5)
+    late = CutoffRange.parse(("2025-06-01", "2026-06-30"))  # margin reaches well past the data
+    f = CutoffDecay().analyze(
+        ds, Predictions({(i, ORIGINAL): v for i, v in zip(ds.ids, p, strict=True)}), ctx(late)
+    )
+    rows = f.tables[0].rows
+    last = ds.dates.max().astype("datetime64[D]").item()
+    assert rows
+    assert all(date.fromisoformat(r[0]) <= last for r in rows)
+    # at least min_n (200) items on each side of every candidate cutoff
+    assert all(int(r[2].replace(",", "")) >= 200 for r in rows)
+    assert all(int(r[4].replace(",", "")) >= 200 for r in rows)
+    assert not any("nan" in cell for r in rows for cell in r)
+
+
 def test_cutoff_decay_clean() -> None:
     ds = dataset()
     p = preds_for(ds, 0.5, 0.5)

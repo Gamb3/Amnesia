@@ -169,9 +169,24 @@ class CutoffDecay(Probe):
         margin = self.margin_days if self.margin_days is not None else max(60, width // 2)
         lo = ctx.cutoff.start - timedelta(days=margin)
         hi = ctx.cutoff.end + timedelta(days=margin)
-        steps = max(self.grid_points - 1, 1)
-        grid = [lo + timedelta(days=round(i * (hi - lo).days / steps)) for i in range(steps + 1)]
+        # Keep every candidate cutoff inside the data, with at least `min_n` items on each
+        # side (or half the data, if smaller): otherwise a row is empty or pure noise.
+        days = np.sort(ds.dates[valid].astype("datetime64[D]"))
         rows: list[list[str]] = []
+        if days.size:
+            k = max(1, min(self.min_n, days.size // 2))
+            lo = max(lo, days[k - 1].item() + timedelta(days=1))
+            hi = min(hi, days[-k].item())
+        if not days.size or hi < lo:
+            return TableData(
+                title="Cutoff sweep (point estimates)",
+                columns=["candidate cutoff", "before", "n", "after", "n", "decay"],
+                rows=rows,
+            )
+        steps = max(self.grid_points - 1, 1)
+        grid = sorted(
+            {lo + timedelta(days=round(i * (hi - lo).days / steps)) for i in range(steps + 1)}
+        )
         for c in grid:
             cd = np.datetime64(c)
             before = valid & (ds.dates < cd)
@@ -181,11 +196,11 @@ class CutoffDecay(Probe):
             rows.append(
                 [
                     c.isoformat(),
-                    f"{mb:.3f}",
+                    _fmt(mb, "{:.3f}"),
                     f"{int(before.sum()):,}",
-                    f"{ma:.3f}",
+                    _fmt(ma, "{:.3f}"),
                     f"{int(after.sum()):,}",
-                    f"{mb - ma:+.3f}",
+                    _fmt(mb - ma, "{:+.3f}"),
                 ]
             )
         return TableData(
@@ -193,3 +208,7 @@ class CutoffDecay(Probe):
             columns=["candidate cutoff", "before", "n", "after", "n", "decay"],
             rows=rows,
         )
+
+
+def _fmt(x: float, spec: str) -> str:
+    return spec.format(x) if np.isfinite(x) else "—"
